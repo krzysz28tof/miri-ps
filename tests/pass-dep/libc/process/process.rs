@@ -7,6 +7,7 @@ use std::mem::MaybeUninit;
 use std::ptr;
 use std::thread::sleep;
 use std::time::Duration;
+use std::env;
 
 fn main() {
     // Open a pipe, just to ensure that this does not trigger a non-CLOEXEC warning.
@@ -17,6 +18,7 @@ fn main() {
     test_path_wrong();
     test_envp_null();
     test_envp_empty();
+    test_envp_not_inherited();
     test_file_actions_init_destroy();
     test_attr_init_destroy();
     test_file_actions_and_attr_unmodified();
@@ -120,6 +122,39 @@ fn test_envp_empty() {
     let argv: [*mut libc::c_char; 3] =
         [a0.as_ptr() as *mut _, a1.as_ptr() as *mut _, ptr::null_mut()];
     let envp: [*mut libc::c_char; 1] = [ptr::null_mut()];
+
+    unsafe {
+        let ret = libc::posix_spawnp(
+            /* pid */ &mut child_pid,
+            /* path */ path.as_ptr(),
+            /* file_actions */ ptr::null(),
+            /* attrp */ ptr::null(),
+            /* argv */ argv.as_ptr(),
+            /* envp */ envp.as_ptr(),
+        );
+        assert_eq!(ret, 0);
+    }
+    assert!(child_pid > 0);
+    sleep(Duration::from_millis(100));
+}
+
+/// `envp` is the entire environment of the child, nothing is inherited from the parent.
+fn test_envp_not_inherited() {
+    // We compare native stdout to Miri stdout.
+    // expected output: test_envp_not_inherited: passed=yes parent=unset
+
+    // The test harness sets this, both for native runs and for the Miri process.
+    assert!(env::var_os("MIRI_ENV_VAR_TEST").is_some());
+
+    let mut child_pid: libc::pid_t = 0;
+    // We use the shell command to pass a command with some environment variables.
+    let path = c"sh";
+    let a1 = c"-c";
+    // shell parameter expansion: "unset" is substituted if variable does not exist in environment.
+    let a2 = c"echo test_envp_not_inherited: passed=${PASSED-unset} parent=${MIRI_ENV_VAR_TEST-unset}";
+    let argv: [*mut libc::c_char; 4] =
+        [path.as_ptr() as *mut _, a1.as_ptr() as *mut _, a2.as_ptr() as *mut _, ptr::null_mut()];
+    let envp: [*mut libc::c_char; 2] = [c"PASSED=yes".as_ptr() as *mut _, ptr::null_mut()];
 
     unsafe {
         let ret = libc::posix_spawnp(

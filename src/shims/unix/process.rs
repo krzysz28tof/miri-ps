@@ -257,6 +257,9 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             }
         }
         command.args(args);
+        // `Command::new()` inherits environment of parent process.
+        // `posix_spawnp` defines child's environment using argument `envp` only.
+        command.env_clear();
         command.envs(envp.iter().map(|(k, v)| (k, v)));
 
         // Spawn
